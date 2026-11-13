@@ -15,6 +15,7 @@ import java.util.Optional;
 public final class ProjectManager implements AutoCloseable {
     private final ProjectSerializer serializer = new ProjectSerializer();
     private final ProjectInitializer initializer;
+    private final SceneSerializer scenes;
     private ProjectSession active;
     private Request pending;
     private boolean busy;
@@ -25,7 +26,12 @@ public final class ProjectManager implements AutoCloseable {
     }
 
     public ProjectManager(ProjectInitializer initializer) {
+        this(initializer, new SceneSerializer());
+    }
+
+    public ProjectManager(ProjectInitializer initializer, SceneSerializer scenes) {
         this.initializer = Objects.requireNonNull(initializer, "initializer");
+        this.scenes = Objects.requireNonNull(scenes, "scenes");
     }
 
     public Optional<ProjectSession> activeSession() {
@@ -93,6 +99,9 @@ public final class ProjectManager implements AutoCloseable {
             ProjectSession candidate = new ProjectSession(file);
             try {
                 prepare.initialize(candidate);
+                candidate.captureSceneBaseline();
+                if (request instanceof Open)
+                    scenes.loadIfPresent(candidate);
                 candidate.activate();
             } catch (IOException | RuntimeException | Error failure) {
                 try { candidate.close(); }

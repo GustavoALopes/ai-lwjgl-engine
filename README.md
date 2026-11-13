@@ -37,7 +37,7 @@ An `.aetherproj` file stores project configuration as versioned UTF-8 JSON. The 
 }
 ```
 
-All configured paths are relative to the manifest's directory. Moving the project folder therefore preserves their meaning. An optional `gameModule` initializes the project from compiled Java code. Serialized scene loading remains separate work.
+All configured paths are relative to the manifest's directory. Moving the project folder therefore preserves their meaning. An optional `gameModule` initializes the project from compiled Java code. Saved editor scene edits are restored after module initialization.
 
 Build with `mvn install`, then use **File > Open Project...** or **Ctrl+O** and enter a manifest path. Opening `examples/tetris/Tetris.aetherproj` loads Tetris directly. Click Scene View to send it keyboard input. The other examples are `examples/showcase/Showcase.aetherproj` and `examples/showcase/RenderFeatures.aetherproj`.
 
@@ -45,7 +45,9 @@ Build with `mvn install`, then use **File > Open Project...** or **Ctrl+O** and 
 
 The Asset Browser lists files and directories from the active project's asset root, with folder navigation and Refresh. Drag an `.obj` file into Scene View to import and select it. Keep its `.mtl` file beside it for diffuse material colors. Imported models support geometry, UVs, and normals; texture maps and material transparency are not rendered yet. Game input, HUD data, and material colors come from the game module through public engine APIs.
 
-Editor scene edits trigger a discard/cancel prompt before opening, closing, resetting, or quitting. Scene saving is not implemented, so Open Scene and Save Scene remain disabled. Failed project opens preserve the current scene and report their error in Console.
+Use **File > Save Scene** or **Ctrl+S** with a project open to save imported OBJ models, authored cubes, names, tags, and exact position, rotation, and scale. Edits to module entities and their deletion are saved while their game components and systems are initialized by the module. The editor writes `<project-file>.scene.json` beside the manifest and restores it automatically when the project is reopened. Keep this file and the referenced assets with the project. This saves editor layout changes, not running game state or arbitrary custom components; module entity IDs must remain stable between saves and loads. Open Scene remains disabled.
+
+Editor scene edits trigger a save/discard/cancel prompt before opening, closing, resetting, or quitting. Failed saves keep the scene dirty; failed project opens preserve the current scene and report their error in Console.
 
 See [the project format](docs/project-files.md), [session lifecycle](docs/project-sessions.md), and [game module API](docs/game-modules.md) for details.
 
@@ -69,6 +71,15 @@ To package all modules as JARs:
 ```shell
 mvn package
 ```
+
+Before launching the editor, install the current modules into the local Maven repository:
+
+```shell
+mvn install
+mvn -pl aether-editor exec:java
+```
+
+Repeat `mvn install` after changing shared modules. Running `mvn test` or `mvn package` alone does not refresh the dependency JARs used by an editor-only launch. A startup `NoClassDefFoundError` for a newly added engine or project class can indicate stale installed JARs.
 
 On Windows, if Maven is available only through Git Bash, use:
 

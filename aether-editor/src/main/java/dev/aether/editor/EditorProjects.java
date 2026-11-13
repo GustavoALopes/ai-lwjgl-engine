@@ -29,7 +29,8 @@ public final class EditorProjects implements AutoCloseable {
     private List<Path> recent = List.of();
 
     public EditorProjects() {
-        manager = new ProjectManager();
+        manager = new ProjectManager(new dev.aether.project.GameModuleLoader(),
+                new dev.aether.project.SceneSerializer(ObjModelLoader::load));
         requestNewScene();
         applyPending();
     }
@@ -40,6 +41,23 @@ public final class EditorProjects implements AutoCloseable {
     public boolean quitRequested() { return quit; }
     public Optional<String> error() { return Optional.ofNullable(error); }
     public List<Path> recentProjects() { return recent; }
+
+    public boolean canSaveScene() { return activeSession().flatMap(ProjectSession::project).isPresent(); }
+
+    /** Failed writes keep unsaved edits and any pending confirmation intact. */
+    public boolean saveScene() {
+        requireOpen();
+        try {
+            new dev.aether.project.SceneSerializer().save(activeSession()
+                    .orElseThrow(() -> new IllegalStateException("No scene is open")));
+            dirty = false;
+            error = null;
+            return true;
+        } catch (IOException | RuntimeException failure) {
+            error = "Unable to save scene: " + failure.getMessage();
+            return false;
+        }
+    }
 
     public void markDirty() {
         requireOpen();

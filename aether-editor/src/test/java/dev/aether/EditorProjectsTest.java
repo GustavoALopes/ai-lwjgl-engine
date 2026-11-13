@@ -14,6 +14,70 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 class EditorProjectsTest {
+    @Test void importedFurnitureSurvivesSavingAndReopeningInANewEditor() throws IOException {
+        Path manifest = manifest();
+        Files.writeString(temporary.resolve("assets/chair.obj"), "v 0 -2 0\nv 1 -2 0\nv 0 1 0\nf 1 2 3\n");
+        Files.copy(temporary.resolve("assets/chair.obj"), temporary.resolve("assets/table.obj"));
+        var transform = new dev.aether.scene.Transform(new dev.aether.math.Vec3(-3.498, -1.2, -2.862),
+                new dev.aether.math.Vec3(10.25, 85, -2), new dev.aether.math.Vec3(.5, 2, 1.25));
+        try (var projects = new EditorProjects()) {
+            projects.requestOpen(manifest);
+            projects.update(0);
+            var chair = projects.importObj(Path.of("chair.obj"), dev.aether.math.Vec3.ZERO);
+            var table = projects.importObj(Path.of("table.obj"), new dev.aether.math.Vec3(3, 0, 1));
+            var world = projects.activeSession().orElseThrow().world();
+            world.add(chair, transform);
+            world.rename(table, "Glass table");
+            world.add(table, new dev.aether.scene.Tags(java.util.Set.of("furniture")));
+            assertTrue(projects.saveScene());
+            assertFalse(projects.dirty());
+        }
+        try (var projects = new EditorProjects()) {
+            projects.requestOpen(manifest);
+            projects.update(0);
+            assertTrue(projects.error().isEmpty(), () -> projects.error().toString());
+            var world = projects.activeSession().orElseThrow().world();
+            assertEquals(2, world.entityCount());
+            assertEquals(transform, world.get(world.entities().getFirst(), dev.aether.scene.Transform.class).orElseThrow());
+            assertEquals("Glass table", world.nameOf(world.entities().getLast()));
+            assertEquals(new dev.aether.math.Vec3(3, 2, 1), world.get(world.entities().getLast(), dev.aether.scene.Transform.class).orElseThrow().position());
+            assertEquals(java.util.Set.of("furniture"), world.get(world.entities().getLast(), dev.aether.scene.Tags.class).orElseThrow().values());
+            assertEquals(2, world.view(dev.aether.render.ModelMesh.class).size());
+            assertTrue(projects.saveScene());
+            projects.requestReload();
+            projects.update(0);
+            assertEquals(2, projects.activeSession().orElseThrow().world().entityCount());
+            Files.delete(temporary.resolve("assets/chair.obj"));
+            var previous = projects.activeSession().orElseThrow();
+            projects.requestReload();
+            projects.update(0);
+            assertSame(previous, projects.activeSession().orElseThrow());
+            assertTrue(projects.error().isPresent());
+        }
+    }
+
+    @Test void failedSaveKeepsDirtyStateAndConfirmation() throws IOException {
+        Path manifest = manifest();
+        try (var projects = new EditorProjects()) {
+            assertFalse(projects.canSaveScene());
+            projects.requestOpen(manifest);
+            projects.update(0);
+            projects.markDirty();
+            projects.requestClose();
+            Path destination = new dev.aether.project.SceneSerializer().sceneFile(projects.activeSession().orElseThrow());
+            Files.createDirectory(destination);
+            assertFalse(projects.saveScene());
+            assertTrue(projects.dirty());
+            assertTrue(projects.needsConfirmation());
+            assertTrue(projects.error().isPresent());
+            Files.delete(destination);
+            assertTrue(projects.saveScene());
+            projects.discardAndContinue();
+            projects.update(0);
+            assertTrue(projects.activeSession().isEmpty());
+        }
+    }
+
     @Test void initialSceneWaitsForResumeBeforeUpdating() {
         try (var projects = new EditorProjects()) {
             var session = projects.activeSession().orElseThrow();

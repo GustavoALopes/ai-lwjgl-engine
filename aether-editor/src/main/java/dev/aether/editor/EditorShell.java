@@ -86,6 +86,7 @@ public final class EditorShell implements DesktopApplication {
     private final ModelAssetDrag modelDrag = new ModelAssetDrag();
     private boolean openSceneShortcutHeld;
     private boolean newSceneShortcutHeld;
+    private boolean saveSceneShortcutHeld;
     private boolean playShortcutHeld;
     private boolean pauseShortcutHeld;
 
@@ -193,7 +194,8 @@ public final class EditorShell implements DesktopApplication {
                 if (ImGui.menuItem("New Scene", "Ctrl+N"))
                     projects.requestNewScene();
                 ImGui.menuItem("Open Scene...", null, false, false);
-                ImGui.menuItem("Save Scene", "Ctrl+S", false, false);
+                if (ImGui.menuItem("Save Scene", "Ctrl+S", false, projects.canSaveScene()))
+                    projects.saveScene();
                 ImGui.separator();
                 if (ImGui.menuItem("Quit"))
                     projects.requestQuit();
@@ -304,8 +306,14 @@ public final class EditorShell implements DesktopApplication {
         if (projects.needsConfirmation())
             ImGui.openPopup("Unsaved scene changes");
         if (ImGui.beginPopupModal("Unsaved scene changes")) {
-            ImGui.textWrapped("This scene has unsaved edits. Scene saving is not available yet.");
-            ImGui.text("Discard these edits to continue?");
+            ImGui.textWrapped("This scene has unsaved edits.");
+            if (projects.canSaveScene()) {
+                if (ImGui.button("Save and continue") && projects.saveScene()) {
+                    projects.discardAndContinue();
+                    ImGui.closeCurrentPopup();
+                }
+                ImGui.sameLine();
+            }
             if (ImGui.button("Discard and continue")) {
                 projects.discardAndContinue();
                 ImGui.closeCurrentPopup();
@@ -323,12 +331,16 @@ public final class EditorShell implements DesktopApplication {
         boolean controlDown = window.isKeyDown(GLFW_KEY_LEFT_CONTROL) || window.isKeyDown(GLFW_KEY_RIGHT_CONTROL);
         boolean openShortcutDown = controlDown && window.isKeyDown(GLFW_KEY_O);
         boolean newShortcutDown = controlDown && window.isKeyDown(GLFW_KEY_N);
+        boolean saveShortcutDown = controlDown && window.isKeyDown(GLFW_KEY_S);
+        if (saveShortcutDown && !saveSceneShortcutHeld && projects.canSaveScene())
+            projects.saveScene();
         if (openShortcutDown && !openSceneShortcutHeld)
             showOpenProject = true;
         if (newShortcutDown && !newSceneShortcutHeld)
             projects.requestNewScene();
         openSceneShortcutHeld = openShortcutDown;
         newSceneShortcutHeld = newShortcutDown;
+        saveSceneShortcutHeld = saveShortcutDown;
     }
 
     private void handlePlayPauseShortcuts(LwjglWindow window, AetherEngine engine) {
@@ -351,7 +363,7 @@ public final class EditorShell implements DesktopApplication {
         if (window.isKeyDown(GLFW_KEY_RIGHT_CONTROL)) held.add(GameKey.CONTROL);
         if (!viewportFocused || engine.state() != AetherEngine.State.RUNNING
                 || ImGui.getIO().getWantTextInput() || window.isMouseButtonDown(GLFW_MOUSE_BUTTON_RIGHT)
-                || (held.contains(GameKey.CONTROL) && (held.contains(GameKey.O) || held.contains(GameKey.N)))
+                || (held.contains(GameKey.CONTROL) && (held.contains(GameKey.O) || held.contains(GameKey.N) || held.contains(GameKey.S)))
                 || ImGui.isPopupOpen("Open Project") || ImGui.isPopupOpen("New Project")
                 || ImGui.isPopupOpen("Unsaved scene changes")) {
             gameInput.suppress(held);

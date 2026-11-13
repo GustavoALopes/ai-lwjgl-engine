@@ -20,6 +20,10 @@ public final class ProjectSession implements AutoCloseable, GameContext {
     private final List<AutoCloseable> resources = new ArrayList<>();
     private State state = State.PREPARED;
     private GameModule module;
+    private List<dev.aether.ecs.Entity> sceneBaseline = List.of();
+
+    void captureSceneBaseline() { sceneBaseline = world().entities(); }
+    List<dev.aether.ecs.Entity> sceneBaseline() { return sceneBaseline; }
 
     ProjectSession(Optional<ProjectFile> project) {
         this.project = Objects.requireNonNull(project, "project");
