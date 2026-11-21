@@ -9,6 +9,8 @@ import dev.aether.render.MeshRenderer;
 import dev.aether.render.ModelMesh;
 import dev.aether.scene.Tags;
 import dev.aether.scene.Transform;
+import dev.aether.state.StateGraph;
+import dev.aether.state.StateMachine;
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
@@ -26,7 +28,7 @@ public final class SceneSerializer {
     public SceneSerializer(ModelLoader modelLoader) { this.modelLoader = Objects.requireNonNull(modelLoader, "modelLoader"); }
     private static final Gson JSON = new GsonBuilder().setStrictness(Strictness.STRICT).setPrettyPrinting().create();
     private record Entry(long baseId, String name, boolean deleted, Transform transform,
-                         List<String> tags, MeshRenderer mesh) { }
+                         List<String> tags, MeshRenderer mesh, StateGraph stateGraph, Boolean stateMachinePresent) { }
     private record Scene(int formatVersion, List<Entry> entities) { }
 
     public Path sceneFile(ProjectSession session) {
@@ -40,14 +42,15 @@ public final class SceneSerializer {
         var world = session.world();
         var entries = new ArrayList<Entry>();
         for (Entity entity : session.sceneBaseline()) {
-            if (!world.exists(entity)) entries.add(new Entry(entity.id(), null, true, null, null, null));
+            if (!world.exists(entity)) entries.add(new Entry(entity.id(), null, true, null, null, null, null, null));
         }
         for (Entity entity : world.entities()) {
             boolean base = session.sceneBaseline().contains(entity);
             if (!base) {
                 for (var component : world.componentsOf(entity)) {
                     if (!(component instanceof Transform || component instanceof Tags
-                            || component instanceof MeshRenderer || component instanceof ModelMesh))
+                            || component instanceof MeshRenderer || component instanceof ModelMesh
+                            || component instanceof StateMachine || component instanceof dev.aether.render.Opacity))
                         throw new IOException("Cannot save unsupported authored component: " + component.getClass().getSimpleName());
                 }
                 if (world.get(entity, ModelMesh.class).isPresent()
@@ -57,7 +60,9 @@ public final class SceneSerializer {
             var entry = new Entry(base ? entity.id() : 0, world.nameOf(entity), false,
                     world.get(entity, Transform.class).orElse(null),
                     world.get(entity, Tags.class).map(t -> List.copyOf(t.values())).orElse(null),
-                    base ? null : world.get(entity, MeshRenderer.class).orElse(null));
+                    base ? null : world.get(entity, MeshRenderer.class).orElse(null),
+                    world.get(entity, StateMachine.class).map(StateMachine::graph).orElse(null),
+                    world.get(entity, StateMachine.class).isPresent());
             validate(entry);
             entries.add(entry);
         }
@@ -93,6 +98,8 @@ public final class SceneSerializer {
                 session.world().rename(entity, entry.name());
                 if (entry.transform() != null) session.world().add(entity, entry.transform());
                 if (entry.tags() != null) session.world().add(entity, new Tags(new LinkedHashSet<>(entry.tags())));
+                if (entry.stateGraph() != null) session.world().add(entity, new StateMachine(entry.stateGraph()));
+                else if (Boolean.FALSE.equals(entry.stateMachinePresent())) session.world().remove(entity, StateMachine.class);
                 if (entry.mesh() != null) {
                     var mesh = entry.mesh();
                     if (mesh.materialId().equals("imported/obj")) {
@@ -121,6 +128,7 @@ public final class SceneSerializer {
             finite(entry.transform().position()); finite(entry.transform().rotationDegrees()); finite(entry.transform().scale());
         }
         if (entry.tags() != null) new Tags(new LinkedHashSet<>(entry.tags()));
+        if (entry.stateGraph() != null) new StateMachine(entry.stateGraph());
     }
 
     private static void finite(Vec3 v) {

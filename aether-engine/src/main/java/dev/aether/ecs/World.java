@@ -44,6 +44,16 @@ public final class World implements AutoCloseable {
         return Optional.ofNullable(type.cast(components.getOrDefault(type, Map.of()).get(e.id())));
     }
 
+    /** Removes a component, deferring the structural change during system iteration. */
+    public <T extends Component> void remove(Entity e, Class<T> type) {
+        requireKnown(e);
+        Objects.requireNonNull(type, "type");
+        mutate(() -> {
+            var byEntity = components.get(type);
+            if (byEntity != null) byEntity.remove(e.id());
+        });
+    }
+
     /**
      * Returns an immutable, registration-ordered snapshot of an entity's
      * components.

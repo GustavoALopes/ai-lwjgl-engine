@@ -135,6 +135,7 @@ public final class OpenGlRenderer implements AutoCloseable {
         glDepthMask(true);
         glColorMask(true, true, true, true);
         glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LESS);
         glClearColor(.035f, .055f, .09f, 1);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glUseProgram(program);
@@ -145,7 +146,19 @@ public final class OpenGlRenderer implements AutoCloseable {
         glUniform1i(glGetUniformLocation(program, "shadows"), settings.softShadows() ? 1 : 0);
         glUniform1i(glGetUniformLocation(program, "ibl"), settings.imageBasedLighting() ? 1 : 0);
         glBindVertexArray(vao);
-        for (var entry : world.view(MeshRenderer.class).entrySet()) {
+        // Opaque geometry writes depth first; transparent objects draw far to near.
+        var drawOrder = new java.util.ArrayList<>(world.view(MeshRenderer.class).entrySet());
+        drawOrder.sort(java.util.Comparator
+                .<java.util.Map.Entry<dev.aether.ecs.Entity, MeshRenderer>>comparingInt(entry ->
+                        world.get(entry.getKey(), Opacity.class).map(o -> o.value() < 1 ? 1 : 0).orElse(0))
+                .thenComparingDouble(entry -> {
+                    if (world.get(entry.getKey(), Opacity.class).map(o -> o.value() == 1).orElse(true)) return 0;
+                    var position = world.get(entry.getKey(), Transform.class).orElse(Transform.identity()).position();
+                    return view.m02() * position.x() + view.m12() * position.y() + view.m22() * position.z() + view.m32();
+                }));
+        for (var entry : drawOrder) {
+            double opacity = world.get(entry.getKey(), Opacity.class).map(Opacity::value).orElse(1.0);
+            if (opacity == 0) continue;
             Transform transform = world.get(entry.getKey(), Transform.class).orElse(null);
             if (transform == null)
                 continue;
@@ -156,6 +169,7 @@ public final class OpenGlRenderer implements AutoCloseable {
                 if (transform.scale().y() == 0) continue;
             }
             Matrix4f model = model(transform);
+            glUniform1f(glGetUniformLocation(program, "opacity"), (float) opacity);
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 FloatBuffer b = stack.mallocFloat(16);
                 new Matrix4f(projection).mul(view).mul(model).get(b);
@@ -171,19 +185,24 @@ public final class OpenGlRenderer implements AutoCloseable {
                     (float) material.emissive());
             ModelMesh imported = world.get(entry.getKey(), ModelMesh.class).orElse(null);
             glUniform1i(glGetUniformLocation(program, "importedModel"), imported == null ? 0 : 1);
-            if (imported != null) {
-                for (var part : models.computeIfAbsent(imported, this::upload)) {
-                    glBindVertexArray(part.vao());
-                    Vec3 tint = world.get(entry.getKey(), Material.class).isPresent() ? color : part.color();
-                    glUniform3f(glGetUniformLocation(program, "tint"), (float) tint.x(), (float) tint.y(), (float) tint.z());
-                    glDrawArrays(GL_TRIANGLES, 0, part.count());
-                }
-                glBindVertexArray(vao);
-            } else if (entry.getValue().meshId().equals("primitive/cylinder"))
-                glDrawArrays(GL_TRIANGLES, CUBE.length / 5, CYLINDER.length / 5);
-            else
-                glDrawArrays(GL_TRIANGLES, 0, CUBE.length / 5);
+            if (opacity < 1) {
+                // Fade the visible surface as a whole. Without this prepass a closed
+                // mesh blends its rear triangles over its front and can brighten mid-fade.
+                glDisable(GL_BLEND);
+                glDepthMask(true);
+                glColorMask(false, false, false, false);
+                drawGeometry(world, entry.getKey(), entry.getValue(), imported, color);
+                glColorMask(true, true, true, true);
+                glDepthMask(false);
+                glDepthFunc(GL_EQUAL);
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            }
+            drawGeometry(world, entry.getKey(), entry.getValue(), imported, color);
+            glDepthFunc(GL_LESS);
         }
+        glDisable(GL_BLEND);
+        glDepthMask(true);
         glBindFramebuffer(GL_FRAMEBUFFER, displayFramebuffer);
         glViewport(0, 0, width, height);
         glDisable(GL_DEPTH_TEST);
@@ -220,6 +239,22 @@ public final class OpenGlRenderer implements AutoCloseable {
         glDisable(GL_BLEND);
         glDisable(GL_CULL_FACE);
         glActiveTexture(GL_TEXTURE0);
+    }
+
+    private void drawGeometry(World world, dev.aether.ecs.Entity entity, MeshRenderer renderer,
+                              ModelMesh imported, Vec3 color) {
+        if (imported != null) {
+            for (var part : models.computeIfAbsent(imported, this::upload)) {
+                glBindVertexArray(part.vao());
+                Vec3 tint = world.get(entity, Material.class).isPresent() ? color : part.color();
+                glUniform3f(glGetUniformLocation(program, "tint"), (float) tint.x(), (float) tint.y(), (float) tint.z());
+                glDrawArrays(GL_TRIANGLES, 0, part.count());
+            }
+            glBindVertexArray(vao);
+        } else if (renderer.meshId().equals("primitive/cylinder"))
+            glDrawArrays(GL_TRIANGLES, CUBE.length / 5, CYLINDER.length / 5);
+        else
+            glDrawArrays(GL_TRIANGLES, 0, CUBE.length / 5);
     }
 
     private Matrix4f model(Transform t) {

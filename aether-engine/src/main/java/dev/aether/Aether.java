@@ -12,6 +12,7 @@ public final class Aether {
     public static AetherEngine createEngine() {
         World w = new World();
         w.addSystem(new ScriptSystem());
+        w.addSystem(new dev.aether.state.StateMachineSystem());
         w.addSystem(new PhysicsSystem());
         return new AetherEngine(w);
     }

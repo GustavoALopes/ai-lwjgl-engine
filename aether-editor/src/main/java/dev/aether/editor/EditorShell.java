@@ -63,6 +63,7 @@ public final class EditorShell implements DesktopApplication {
     private Entity inspectorEntity;
     private final ImString inspectorName = new ImString(128);
     private final ImString inspectorTags = new ImString(256);
+    private final StateControls stateControls = new StateControls();
     private TransformMode transformMode = TransformMode.TRANSLATE;
     private boolean showDemo = true;
     private SceneCamera sceneCamera = SceneCamera.defaultCamera();
@@ -365,7 +366,7 @@ public final class EditorShell implements DesktopApplication {
                 || ImGui.getIO().getWantTextInput() || window.isMouseButtonDown(GLFW_MOUSE_BUTTON_RIGHT)
                 || (held.contains(GameKey.CONTROL) && (held.contains(GameKey.O) || held.contains(GameKey.N) || held.contains(GameKey.S)))
                 || ImGui.isPopupOpen("Open Project") || ImGui.isPopupOpen("New Project")
-                || ImGui.isPopupOpen("Unsaved scene changes")) {
+                || ImGui.isPopupOpen("Unsaved scene changes") || ImGui.isPopupOpen("Entity States")) {
             gameInput.suppress(held);
             projects.input(dev.aether.game.GameInput.empty());
         } else {
@@ -441,6 +442,7 @@ public final class EditorShell implements DesktopApplication {
             });
             ImGui.separator();
             ScriptComponent script = world.get(selected, ScriptComponent.class).orElse(null);
+            stateControls.draw(world, selected, projects::markDirty);
             if (script == null) {
                 if (ImGui.button("Add Script Component")) {
                     world.add(selected, new ScriptComponent(new EditorScript()));
