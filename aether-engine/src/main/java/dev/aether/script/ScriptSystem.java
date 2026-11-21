@@ -11,7 +11,15 @@ public final class ScriptSystem implements WorldSystem {
 
     @Override
     public void update(World world, double deltaSeconds) {
-        world.view(ScriptComponent.class).forEach((entity, component) -> {
+        var components = world.view(ScriptComponent.class);
+        for (var entity : java.util.List.copyOf(initialized.keySet())) {
+            var component = components.get(entity);
+            if (component == null || component.script() != initialized.get(entity)) {
+                var previous = initialized.remove(entity);
+                previous.onDestroy(world, entity);
+            }
+        }
+        components.forEach((entity, component) -> {
             if (!initialized.containsKey(entity)) {
                 component.script().onCreate(world, entity);
                 initialized.put(entity, component.script());
