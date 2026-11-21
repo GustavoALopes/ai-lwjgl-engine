@@ -1,16 +1,31 @@
 package dev.aether.game;
 
+import dev.aether.ecs.Entity;
+import dev.aether.ecs.World;
+import dev.aether.math.Vec3;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-/** Immutable game-viewport overlay. Positions are normalized and colors use 0xRRGGBBAA. */
-public record GamePresentation(ViewMode viewMode, List<Label> labels, String controls, List<Stat> stats) {
+/** Immutable game-viewport overlay. Labels use normalized positions; prompts use entity anchors. Colors use 0xRRGGBBAA. */
+public record GamePresentation(ViewMode viewMode, List<Label> labels, String controls, List<Stat> stats,
+                               List<ProgressBar> progressBars, List<WorldPrompt> prompts) {
     public enum ViewMode { TWO_D, THREE_D }
-    public enum Anchor { TOP_LEFT, TOP_CENTER }
+    public enum Anchor { TOP_LEFT, TOP_CENTER, TOP_RIGHT }
+    public enum Icon { NONE, CLOCK }
 
     /** Compatibility constructor for presentations containing only labels. */
     public GamePresentation(ViewMode viewMode, List<Label> labels, String controls) {
         this(viewMode, labels, controls, List.of());
+    }
+
+    public GamePresentation(ViewMode viewMode, List<Label> labels, String controls, List<Stat> stats) {
+        this(viewMode, labels, controls, stats, List.of());
+    }
+
+    public GamePresentation(ViewMode viewMode, List<Label> labels, String controls, List<Stat> stats,
+                            List<ProgressBar> progressBars) {
+        this(viewMode, labels, controls, stats, progressBars, List.of());
     }
 
     public GamePresentation {
@@ -18,18 +33,56 @@ public record GamePresentation(ViewMode viewMode, List<Label> labels, String con
         labels = List.copyOf(Objects.requireNonNull(labels, "labels"));
         Objects.requireNonNull(controls, "controls");
         stats = List.copyOf(Objects.requireNonNull(stats, "stats"));
+        progressBars = List.copyOf(Objects.requireNonNull(progressBars, "progressBars"));
+        prompts = List.copyOf(Objects.requireNonNull(prompts, "prompts"));
+    }
+
+    /** Append visible scene prompts without mutating this presentation or advancing the simulation. */
+    public GamePresentation withScenePrompts(World world) {
+        Objects.requireNonNull(world, "world");
+        var result = new ArrayList<>(prompts);
+        for (var prompt : world.view(Prompt.class).values()) {
+            if (prompt.visible()) prompt.anchor().firstPositioned(world).ifPresent(anchor ->
+                    result.add(new WorldPrompt(anchor, prompt.offset(), prompt.text())));
+        }
+        return new GamePresentation(viewMode, labels, controls, stats, progressBars, result);
+    }
+
+    public record WorldPrompt(Entity anchor, Vec3 offset, String text) {
+        public WorldPrompt {
+            Objects.requireNonNull(anchor, "anchor");
+            Objects.requireNonNull(offset, "offset");
+            if (!Double.isFinite(offset.x()) || !Double.isFinite(offset.y()) || !Double.isFinite(offset.z()))
+                throw new IllegalArgumentException("Prompt offset must be finite");
+            if (text == null || text.isBlank()) throw new IllegalArgumentException("Prompt text must not be blank");
+        }
     }
 
     public static GamePresentation empty() {
         return new GamePresentation(ViewMode.THREE_D, List.of(), "");
     }
 
+    /** Bottom-left stack in list order, top to bottom. Fraction is within [0, 1]. */
+    public record ProgressBar(String label, double fraction, int rgba) {
+        public ProgressBar {
+            Objects.requireNonNull(label, "label");
+            if (label.isBlank()) throw new IllegalArgumentException("Progress label must not be blank");
+            if (!Double.isFinite(fraction) || fraction < 0 || fraction > 1)
+                throw new IllegalArgumentException("Progress fraction must be within [0, 1]");
+        }
+    }
+
     /** Display-only values. Simulation rules and mutations belong to the game. */
-    public record Stat(Anchor anchor, String label, String value) {
+    public record Stat(Anchor anchor, String label, String value, Icon icon) {
+        public Stat(Anchor anchor, String label, String value) {
+            this(anchor, label, value, Icon.NONE);
+        }
+
         public Stat {
             Objects.requireNonNull(anchor, "anchor");
             Objects.requireNonNull(label, "label");
             Objects.requireNonNull(value, "value");
+            Objects.requireNonNull(icon, "icon");
             if (label.isBlank() || value.isBlank())
                 throw new IllegalArgumentException("Stat label and value must not be blank");
         }

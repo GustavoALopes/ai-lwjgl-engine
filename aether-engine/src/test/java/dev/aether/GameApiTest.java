@@ -10,6 +10,23 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GameApiTest {
+    @Test void progressBarsValidateFractionsAndRemainImmutableSnapshots() {
+        var bars = new ArrayList<GamePresentation.ProgressBar>();
+        bars.add(new GamePresentation.ProgressBar("Study Progress", .65, 0x59C993FF));
+        var snapshot = new GamePresentation(GamePresentation.ViewMode.THREE_D, java.util.List.of(), "",
+                java.util.List.of(), bars);
+        bars.clear();
+        assertEquals(.65, snapshot.progressBars().getFirst().fraction());
+        assertThrows(UnsupportedOperationException.class, () -> snapshot.progressBars().clear());
+        assertTrue(GamePresentation.empty().progressBars().isEmpty());
+        for (double invalid : new double[] { -.01, 1.01, Double.NaN, Double.POSITIVE_INFINITY })
+            assertThrows(IllegalArgumentException.class, () -> new GamePresentation.ProgressBar("Study", invalid, 0));
+        assertThrows(NullPointerException.class, () -> new GamePresentation.ProgressBar(null, 0, 0));
+        assertThrows(IllegalArgumentException.class, () -> new GamePresentation.ProgressBar(" ", 0, 0));
+        assertEquals(0, new GamePresentation.ProgressBar("Empty", 0, 0).fraction());
+        assertEquals(1, new GamePresentation.ProgressBar("Full", 1, 0).fraction());
+    }
+
     @Test void inputSnapshotsAreDefensiveAndRejectImpossiblePressedStates() {
         var keys = new HashSet<>(Set.of(GameKey.LEFT));
         var input = new GameInput(keys, keys);
@@ -48,6 +65,9 @@ class GameApiTest {
         var presentation = new GamePresentation(GamePresentation.ViewMode.THREE_D, java.util.List.of(), "", stats);
         stats.clear();
         assertEquals(1, presentation.stats().size());
+        assertEquals(GamePresentation.Icon.NONE, presentation.stats().getFirst().icon());
+        assertThrows(NullPointerException.class,
+                () -> new GamePresentation.Stat(GamePresentation.Anchor.TOP_RIGHT, "TIME", "00:00", null));
         assertThrows(UnsupportedOperationException.class, () -> presentation.stats().clear());
         assertTrue(GamePresentation.empty().stats().isEmpty());
         assertTrue(new GamePresentation(GamePresentation.ViewMode.TWO_D, java.util.List.of(), "").stats().isEmpty());

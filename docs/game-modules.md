@@ -54,7 +54,9 @@ The editor sends keyboard input to the focused Scene View, suspends delivery whi
 Override `presentation()` to return a `GamePresentation`: a default 2D/3D view mode, immutable HUD labels, and a controls hint. Label positions use normalized viewport coordinates in `[0, 1]`; colors use `0xRRGGBBAA`. The editor draws these generic labels over the game viewport. The game never imports ImGui.
 
 Presentations can also supply immutable `Stat(anchor, label, value)` cards using
-`Anchor.TOP_LEFT` or `TOP_CENTER`. Derive their display values from game state in
+`Anchor.TOP_LEFT`, `TOP_CENTER`, or `TOP_RIGHT`. An optional fourth argument,
+`Icon.CLOCK`, adds a vector clock beside the label (the default is `Icon.NONE`).
+Derive their display values from game state in
 `presentation()`; drawing never changes simulation state. The desktop NanoVG
 adapter composes rounded cards in screen space after scene tone mapping, using
 the display framebuffer's stencil attachment. Layout uses logical pixels with
@@ -63,6 +65,13 @@ Fonts and NanoVG resources belong to the renderer and are released before the
 OpenGL context closes. Normal tests stay headless; run
 `mvn -pl aether-desktop -am test -Daether.test.opengl=true` to check the adapter
 with a hidden OpenGL window and produce `aether-desktop/target/hud-preview.png`.
+
+The optional fifth constructor argument is a list of
+`ProgressBar(label, fraction, rgba)` snapshots. Fractions must be finite and within
+`[0, 1]`; colors use `0xRRGGBBAA`. Bars stack in list order from top to bottom at
+the viewport's bottom left, ending at 48% of its width. Each card shows a label,
+percentage, dark track, and colored fill. Progress values come from game state;
+rendering does not advance or mutate them.
 
 `Material` is an immutable ECS component supplying a linear RGB tint and emissive intensity. HDR colors can exceed one. Game-specific material IDs and color palettes stay in the game project.
 
@@ -108,6 +117,7 @@ Use **File > Open Project...** for:
 - `examples/tetris/Tetris.aetherproj`
 - `examples/showcase/Showcase.aetherproj`
 - `examples/showcase/RenderFeatures.aetherproj`
+- `examples/my-devilish-cat/my-devilish-cat.aetherproj`
 
 Opening these manifests initializes their scenes directly. Click Scene View to give the game keyboard focus.
 
@@ -129,6 +139,8 @@ The Asset Browser reads directory snapshots from the active project's asset root
 
 OBJ loading uses Assimp in the desktop adapter, triangulates polygons, generates missing normals, and reads diffuse colors from sibling `.mtl` files. UVs are retained; texture maps, transparency, and automatic file watching are not implemented. Import errors appear in Asset Browser and Console without creating a partial entity. Each drop creates an independent instance. The entity has `Transform`, `MeshRenderer` (asset-relative source path), and immutable `ModelMesh` CPU geometry. GPU objects are created only during rendering and released on entity removal, project replacement/close, or renderer shutdown. The core remains independent of Assimp and OpenGL.
 
+For a local `my-devilish-cat` project, build with `mvn install`, restart the editor, open the project, navigate to **Assets / models**, and drag `tableGlass.obj` into the room. Use the Inspector to adjust its transform. Imports mark the scene dirty; save the scene before reloading or closing to preserve them.
+
 The Inspector's **Move** and **Scale** buttons select three-axis viewport handles. They work with either Game Camera or Editor Camera using the active projection. Drag an axis handle to move or resize the selected model, or drag the Inspector's numeric Position and Scale fields. Gizmo interaction takes priority over scene picking; camera navigation and asset drags do not start transform edits. Each asset drag creates an entity only on release over Scene View.
 
-Scene serialization, a separate cloned Play world, persistent editor preferences/recent history, automatic game builds, and richer mouse/controller/UI APIs remain future extensions.
+A separate cloned Play world, persistent editor preferences/recent history, automatic game builds, and richer mouse/controller/UI APIs remain future extensions.

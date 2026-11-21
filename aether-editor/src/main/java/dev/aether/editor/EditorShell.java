@@ -63,6 +63,7 @@ public final class EditorShell implements DesktopApplication {
     private Entity inspectorEntity;
     private final ImString inspectorName = new ImString(128);
     private final ImString inspectorTags = new ImString(256);
+    private final PromptControls promptControls = new PromptControls();
     private final StateControls stateControls = new StateControls();
     private TransformMode transformMode = TransformMode.TRANSLATE;
     private boolean showDemo = true;
@@ -231,6 +232,7 @@ public final class EditorShell implements DesktopApplication {
         displayedSession = session;
         selected = null;
         inspectorEntity = null;
+        promptControls.reset();
         modelDrag.cancel();
         gameInput.reset();
         viewportFocused = false;
@@ -378,6 +380,10 @@ public final class EditorShell implements DesktopApplication {
         ImGui.setNextWindowPos(8, 28, ImGuiCond.Always);
         ImGui.setNextWindowSize(290, 480, ImGuiCond.Always);
         ImGui.begin("Scene Hierarchy", editorPanelFlags());
+        if (ImGui.button("+ Create Prompt")) {
+            selected = PromptControls.create(world);
+            projects.markDirty();
+        }
         if (ImGui.button("+ Create Cube")) {
             Entity entity = world.create("User Cube");
             world.add(entity, Transform.identity());
@@ -442,6 +448,7 @@ public final class EditorShell implements DesktopApplication {
             });
             ImGui.separator();
             ScriptComponent script = world.get(selected, ScriptComponent.class).orElse(null);
+            promptControls.draw(world, selected, projects::markDirty);
             stateControls.draw(world, selected, projects::markDirty);
             if (script == null) {
                 if (ImGui.button("Add Script Component")) {

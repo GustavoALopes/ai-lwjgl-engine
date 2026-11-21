@@ -214,12 +214,15 @@ public final class OpenGlRenderer implements AutoCloseable {
         glUniform1f(glGetUniformLocation(post, "exposure"), (float) settings.exposure());
         glUniform1i(glGetUniformLocation(post, "hdr"), settings.hdr() ? 1 : 0);
         glDrawArrays(GL_TRIANGLES, 0, 3);
-        if (!presentation.stats().isEmpty()) {
+        var scenePresentation = presentation.withScenePrompts(world);
+        var prompts = WorldPromptLayout.project(world, scenePresentation.prompts(), projection, view,
+                width / pixelRatio, height / pixelRatio);
+        if (!presentation.stats().isEmpty() || !presentation.progressBars().isEmpty() || !prompts.isEmpty()) {
             glStencilMask(0xFF);
             glClearStencil(0);
             glClear(GL_STENCIL_BUFFER_BIT);
             try {
-                hud.render(presentation, width / pixelRatio, height / pixelRatio, pixelRatio);
+                hud.render(scenePresentation, width / pixelRatio, height / pixelRatio, pixelRatio, prompts);
             } finally {
                 resetOverlayState();
                 glBindVertexArray(0);

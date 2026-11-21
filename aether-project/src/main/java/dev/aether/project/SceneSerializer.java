@@ -9,6 +9,11 @@ import dev.aether.render.MeshRenderer;
 import dev.aether.render.ModelMesh;
 import dev.aether.scene.Tags;
 import dev.aether.scene.Transform;
+import dev.aether.scene.EntitySelector;
+import dev.aether.scene.ProximitySensor;
+import dev.aether.game.Prompt;
+import dev.aether.game.NearbyPromptScript;
+import dev.aether.script.ScriptComponent;
 import dev.aether.state.StateGraph;
 import dev.aether.state.StateMachine;
 import java.io.IOException;
@@ -28,7 +33,15 @@ public final class SceneSerializer {
     public SceneSerializer(ModelLoader modelLoader) { this.modelLoader = Objects.requireNonNull(modelLoader, "modelLoader"); }
     private static final Gson JSON = new GsonBuilder().setStrictness(Strictness.STRICT).setPrettyPrinting().create();
     private record Entry(long baseId, String name, boolean deleted, Transform transform,
-                         List<String> tags, MeshRenderer mesh, StateGraph stateGraph, Boolean stateMachinePresent) { }
+                         List<String> tags, MeshRenderer mesh, Prompt prompt, SensorData proximity,
+                         Boolean nearbyPromptScript, StateGraph stateGraph, Boolean stateMachinePresent) { }
+    /** Persist configuration only, never runtime proximity matches or script instances. */
+    private record SensorData(EntitySelector observer, EntitySelector candidates, double radius, double exitRadius) {
+        ProximitySensor component() { return new ProximitySensor(observer, candidates, radius, exitRadius); }
+        static SensorData of(ProximitySensor sensor) {
+            return new SensorData(sensor.observer(), sensor.candidates(), sensor.radius(), sensor.exitRadius());
+        }
+    }
     private record Scene(int formatVersion, List<Entry> entities) { }
 
     public Path sceneFile(ProjectSession session) {
@@ -42,7 +55,7 @@ public final class SceneSerializer {
         var world = session.world();
         var entries = new ArrayList<Entry>();
         for (Entity entity : session.sceneBaseline()) {
-            if (!world.exists(entity)) entries.add(new Entry(entity.id(), null, true, null, null, null, null, null));
+            if (!world.exists(entity)) entries.add(new Entry(entity.id(), null, true, null, null, null, null, null, null, null, null));
         }
         for (Entity entity : world.entities()) {
             boolean base = session.sceneBaseline().contains(entity);
@@ -50,7 +63,9 @@ public final class SceneSerializer {
                 for (var component : world.componentsOf(entity)) {
                     if (!(component instanceof Transform || component instanceof Tags
                             || component instanceof MeshRenderer || component instanceof ModelMesh
-                            || component instanceof StateMachine || component instanceof dev.aether.render.Opacity))
+                            || component instanceof Prompt || component instanceof ProximitySensor
+                            || component instanceof StateMachine || component instanceof dev.aether.render.Opacity
+                            || component instanceof ScriptComponent script && script.script() instanceof NearbyPromptScript))
                         throw new IOException("Cannot save unsupported authored component: " + component.getClass().getSimpleName());
                 }
                 if (world.get(entity, ModelMesh.class).isPresent()
@@ -61,6 +76,10 @@ public final class SceneSerializer {
                     world.get(entity, Transform.class).orElse(null),
                     world.get(entity, Tags.class).map(t -> List.copyOf(t.values())).orElse(null),
                     base ? null : world.get(entity, MeshRenderer.class).orElse(null),
+                    world.get(entity, Prompt.class).orElse(null),
+                    world.get(entity, ProximitySensor.class).map(SensorData::of).orElse(null),
+                    world.get(entity, ScriptComponent.class).filter(script -> script.script() instanceof NearbyPromptScript)
+                            .map(script -> true).orElse(false),
                     world.get(entity, StateMachine.class).map(StateMachine::graph).orElse(null),
                     world.get(entity, StateMachine.class).isPresent());
             validate(entry);
@@ -98,8 +117,16 @@ public final class SceneSerializer {
                 session.world().rename(entity, entry.name());
                 if (entry.transform() != null) session.world().add(entity, entry.transform());
                 if (entry.tags() != null) session.world().add(entity, new Tags(new LinkedHashSet<>(entry.tags())));
+                if (entry.prompt() != null) session.world().add(entity, entry.prompt());
+                if (entry.proximity() != null) session.world().add(entity, entry.proximity().component());
                 if (entry.stateGraph() != null) session.world().add(entity, new StateMachine(entry.stateGraph()));
                 else if (Boolean.FALSE.equals(entry.stateMachinePresent())) session.world().remove(entity, StateMachine.class);
+                if (Boolean.TRUE.equals(entry.nearbyPromptScript()))
+                    session.world().add(entity, new ScriptComponent(new NearbyPromptScript()));
+                else if (Boolean.FALSE.equals(entry.nearbyPromptScript())
+                        && session.world().get(entity, ScriptComponent.class)
+                                .map(script -> script.script() instanceof NearbyPromptScript).orElse(false))
+                    session.world().remove(entity, ScriptComponent.class);
                 if (entry.mesh() != null) {
                     var mesh = entry.mesh();
                     if (mesh.materialId().equals("imported/obj")) {
@@ -128,6 +155,7 @@ public final class SceneSerializer {
             finite(entry.transform().position()); finite(entry.transform().rotationDegrees()); finite(entry.transform().scale());
         }
         if (entry.tags() != null) new Tags(new LinkedHashSet<>(entry.tags()));
+        if (entry.proximity() != null) entry.proximity().component();
         if (entry.stateGraph() != null) new StateMachine(entry.stateGraph());
     }
 
