@@ -13,9 +13,13 @@ The root `pom.xml` is the parent and reactor aggregator. Import it into your IDE
 | `aether-desktop` | GLFW window, desktop loop, OpenGL renderer, textures, and packaged shaders | Engine |
 | `examples/tetris` (`aether-tetris`) | Deterministic Tetris game and its ECS presentation adapter | Engine |
 | `examples/showcase` (`aether-showcase`) | Cube showcase and render-feature lab game modules | Engine |
+| `examples/my-devilish-cat` (`my-devilish-cat`) | WASD cylinder in a room with floor and wall collision | Engine |
 | `aether-editor` | Generic ImGui editor, entry point, scene camera, and asset browser | Engine, project, desktop |
 
 The engine has no production library dependencies and can be built and tested without LWJGL or ImGui. Native dependencies belong to the desktop and editor modules. Each module owns its tests; shaders use the standard `aether-desktop/src/main/resources` directory.
+
+The `local-my-devilish-cat` Maven profile includes the local cat example only when
+`examples/my-devilish-cat/pom.xml` exists. The engine also builds without that optional project.
 
 The desktop loop hosts a `DesktopApplication` supplied by the application. It has no dependency on the editor and runs updates, rendering, and shutdown inside the active render context. The earlier `DesktopLayer` overload remains available for applications with a fixed engine.
 
@@ -39,7 +43,7 @@ An `.aetherproj` file stores project configuration as versioned UTF-8 JSON. The 
 
 All configured paths are relative to the manifest's directory. Moving the project folder therefore preserves their meaning. An optional `gameModule` initializes the project from compiled Java code. Saved editor scene edits are restored after module initialization.
 
-Build with `mvn install`, then use **File > Open Project...** or **Ctrl+O** and enter a manifest path. Opening `examples/tetris/Tetris.aetherproj` loads Tetris directly. Click Scene View to send it keyboard input. The other examples are `examples/showcase/Showcase.aetherproj` and `examples/showcase/RenderFeatures.aetherproj`.
+Build with `mvn install`, then use **File > Open Project...** or **Ctrl+O** and enter a manifest path. Opening `examples/tetris/Tetris.aetherproj` loads Tetris directly. Click Scene View to send it keyboard input. The other examples are `examples/showcase/Showcase.aetherproj`, `examples/showcase/RenderFeatures.aetherproj`, and `examples/my-devilish-cat/my-devilish-cat.aetherproj`. See the [my-devilish-cat setup guide](examples/my-devilish-cat/README.md) to extend the starter project.
 
 **New Project** creates a minimal manifest and assets directory without overwriting an existing manifest. **Recent Projects** keeps the last ten opened projects for this editor run. **Reload Project** rereads the manifest/JAR, and **Close Project** releases the session. **New Scene** creates an empty world within the current project; Reload restores its declared module. Each replacement uses a fresh engine/world and module class loader.
 

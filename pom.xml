@@ -16,6 +16,17 @@
         <module>examples/showcase</module>
         <module>aether-editor</module>
     </modules>
+    <profiles>
+        <profile>
+            <id>local-my-devilish-cat</id>
+            <activation>
+                <file><exists>examples/my-devilish-cat/pom.xml</exists></file>
+            </activation>
+            <modules>
+                <module>examples/my-devilish-cat</module>
+            </modules>
+        </profile>
+    </profiles>
     <properties>
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
