@@ -27,6 +27,7 @@ public final class OpenGlRenderer implements AutoCloseable {
             -1, 1, -1, 0, 0, -1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, 1, 0, -1, 1, -1, 0, 0
     };
     private static final float[] CYLINDER = CylinderMesh.vertices(32);
+    private static final float[] SPHERE = SphereMesh.vertices(48, 24);
     private final RenderSettings settings;
     private final NanoVgHudRenderer hud = new NanoVgHudRenderer();
     private boolean closed;
@@ -256,6 +257,8 @@ public final class OpenGlRenderer implements AutoCloseable {
             glBindVertexArray(vao);
         } else if (renderer.meshId().equals("primitive/cylinder"))
             glDrawArrays(GL_TRIANGLES, CUBE.length / 5, CYLINDER.length / 5);
+        else if (renderer.meshId().equals("primitive/sphere"))
+            glDrawArrays(GL_TRIANGLES, (CUBE.length + CYLINDER.length) / 5, SPHERE.length / 5);
         else
             glDrawArrays(GL_TRIANGLES, 0, CUBE.length / 5);
     }
@@ -282,8 +285,9 @@ public final class OpenGlRenderer implements AutoCloseable {
         vbo = glGenBuffers();
         glBindVertexArray(vao);
         glBindBuffer(GL_ARRAY_BUFFER, vbo);
-        float[] vertices = java.util.Arrays.copyOf(CUBE, CUBE.length + CYLINDER.length);
+        float[] vertices = java.util.Arrays.copyOf(CUBE, CUBE.length + CYLINDER.length + SPHERE.length);
         System.arraycopy(CYLINDER, 0, vertices, CUBE.length, CYLINDER.length);
+        System.arraycopy(SPHERE, 0, vertices, CUBE.length + CYLINDER.length, SPHERE.length);
         glBufferData(GL_ARRAY_BUFFER, vertices, GL_STATIC_DRAW);
         glVertexAttribPointer(0, 3, GL_FLOAT, false, 5 * Float.BYTES, 0);
         glEnableVertexAttribArray(0);
