@@ -1,11 +1,16 @@
 package dev.aether.render;
 
 import dev.aether.game.GamePresentation;
+import dev.aether.game.Prompt;
+import dev.aether.game.PromptIcons;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Objects;
 import java.util.Locale;
+import java.util.Base64;
+import java.util.HashMap;
 import org.lwjgl.nanovg.NVGColor;
+import org.lwjgl.nanovg.NVGPaint;
 import org.lwjgl.system.MemoryStack;
 import static org.lwjgl.nanovg.NanoVG.*;
 import static org.lwjgl.nanovg.NanoVGGL3.*;
@@ -15,6 +20,7 @@ import static org.lwjgl.system.MemoryUtil.*;
 final class NanoVgHudRenderer implements AutoCloseable {
     private long context;
     private ByteBuffer fontData;
+    private final HashMap<PromptIcons.Icon, Integer> iconImages = new HashMap<>();
 
     void render(GamePresentation presentation, float width, float height, float pixelRatio) {
         render(presentation, width, height, pixelRatio, java.util.List.of());
@@ -100,6 +106,13 @@ final class NanoVgHudRenderer implements AutoCloseable {
             }
             nvgTextAlign(context, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
             for (var prompt : prompts) {
+                nvgSave(context);
+                nvgGlobalAlpha(context, prompt.opacity());
+                if (prompt.style() == Prompt.Style.THOUGHT) {
+                    drawThoughtBubble(prompt, width, color, stack);
+                    nvgRestore(context);
+                    continue;
+                }
                 nvgFontSize(context, 28);
                 float bubbleWidth = Math.max(58, Math.min(width - 8, nvgTextBounds(context, 0, 0, prompt.text(), (float[]) null) + 30));
                 float x = prompt.x() - bubbleWidth / 2, y = prompt.y() - 68;
@@ -122,7 +135,6 @@ final class NanoVgHudRenderer implements AutoCloseable {
                 nvgLineTo(context, prompt.x(), prompt.y() - 2);
                 nvgLineTo(context, prompt.x() + 9, prompt.y() - 17);
                 nvgStroke(context);
-                nvgSave(context);
                 nvgScissor(context, x + 8, y + 3, Math.max(0, bubbleWidth - 16), 46);
                 nvgFillColor(context, nvgRGBA((byte) 50, (byte) 46, (byte) 43, (byte) 255, color));
                 nvgText(context, prompt.x(), y + 26, prompt.text());
@@ -133,6 +145,68 @@ final class NanoVgHudRenderer implements AutoCloseable {
             nvgCancelFrame(context);
             throw failure;
         }
+    }
+
+    private void drawThoughtBubble(WorldPromptLayout.Bubble prompt, float width, NVGColor color, MemoryStack stack) {
+        nvgFontSize(context, 22);
+        var images = prompt.icons().stream().map(icon -> iconImages.computeIfAbsent(icon, this::loadIcon))
+                .filter(id -> id != 0).toList();
+        float contentWidth = images.isEmpty() ? nvgTextBounds(context, 0, 0, prompt.text(), (float[]) null)
+                : images.size() * 43 - 5;
+        float bubbleWidth = Math.max(92, Math.min(width - 8, contentWidth + (images.isEmpty() ? 44 : 30)));
+        float left = prompt.x() - bubbleWidth / 2;
+        float top = prompt.y() - 75;
+
+        nvgBeginPath(context);
+        nvgMoveTo(context, left + .16f * bubbleWidth, top + 18);
+        nvgQuadTo(context, left + .21f * bubbleWidth, top - 1, left + .40f * bubbleWidth, top + 7);
+        nvgQuadTo(context, left + .53f * bubbleWidth, top - 8, left + .68f * bubbleWidth, top + 8);
+        nvgQuadTo(context, left + .87f * bubbleWidth, top + 1, left + .89f * bubbleWidth, top + 20);
+        nvgQuadTo(context, left + 1.08f * bubbleWidth, top + 32, left + .92f * bubbleWidth, top + 46);
+        nvgQuadTo(context, left + .85f * bubbleWidth, top + 55, left + .73f * bubbleWidth, top + 52);
+        nvgQuadTo(context, left + .62f * bubbleWidth, top + 65, left + .47f * bubbleWidth, top + 54);
+        nvgQuadTo(context, left + .31f * bubbleWidth, top + 66, left + .22f * bubbleWidth, top + 51);
+        nvgQuadTo(context, left + .02f * bubbleWidth, top + 51, left + .02f * bubbleWidth, top + 35);
+        nvgQuadTo(context, left - .02f * bubbleWidth, top + 23, left + .16f * bubbleWidth, top + 18);
+        nvgClosePath(context);
+        nvgCircle(context, prompt.x() - 8, prompt.y() - 12, 4.5f);
+        nvgCircle(context, prompt.x(), prompt.y() - 3, 2.5f);
+        nvgFillColor(context, progressColor(0xF5E9FFFF, color));
+        nvgFill(context);
+        nvgStrokeWidth(context, 2);
+        nvgStrokeColor(context, progressColor(0x8B6BA8FF, color));
+        nvgStroke(context);
+
+        nvgSave(context);
+        nvgScissor(context, left + 12, top + 10, bubbleWidth - 24, 40);
+        if (images.isEmpty()) {
+            nvgFillColor(context, progressColor(0x473354FF, color));
+            nvgText(context, prompt.x(), top + 30, prompt.text());
+        } else {
+            float slot = (bubbleWidth - 24) / images.size();
+            float gap = Math.min(5, slot / 4);
+            float size = Math.min(38, slot - gap);
+            float x = prompt.x() - (size * images.size() + gap * (images.size() - 1)) / 2;
+            float y = top + 30 - size / 2;
+            var paint = NVGPaint.malloc(stack);
+            for (int id : images) {
+                nvgBeginPath(context);
+                nvgRect(context, x, y, size, size);
+                nvgFillPaint(context, nvgImagePattern(context, x, y, size, size, 0, id, 1, paint));
+                nvgFill(context);
+                x += size + gap;
+            }
+        }
+        nvgRestore(context);
+    }
+
+    private int loadIcon(PromptIcons.Icon icon) {
+        byte[] bytes;
+        try { bytes = Base64.getDecoder().decode(icon.pngBase64()); }
+        catch (IllegalArgumentException invalid) { return 0; }
+        var buffer = memAlloc(bytes.length);
+        try { return nvgCreateImageMem(context, 0, buffer.put(bytes).flip()); }
+        finally { memFree(buffer); }
     }
 
     private static NVGColor progressColor(int rgba, NVGColor color) {
@@ -155,7 +229,11 @@ final class NanoVgHudRenderer implements AutoCloseable {
     }
 
     @Override public void close() {
-        if (context != NULL) nvgDelete(context);
+        if (context != NULL) {
+            for (int id : iconImages.values()) if (id != 0) nvgDeleteImage(context, id);
+            nvgDelete(context);
+        }
+        iconImages.clear();
         context = NULL;
         if (fontData != null) memFree(fontData);
         fontData = null;

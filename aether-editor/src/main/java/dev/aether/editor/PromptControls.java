@@ -80,7 +80,7 @@ final class PromptControls {
         if (ImGui.button("Apply prompt / sensor settings")) {
             try {
                 var editedPrompt = prompt == null ? null : new Prompt(selector(anchorTag, anchor),
-                        new Vec3(offset[0], offset[1], offset[2]), text.get(), prompt.visible());
+                        new Vec3(offset[0], offset[1], offset[2]), text.get(), prompt.visible(), prompt.style());
                 var editedSensor = sensor == null ? null : new ProximitySensor(selector(observerTag, observer),
                         selector(candidatesTag, candidates), radius[0], exitRadius[0]);
                 if (editedPrompt != null) world.add(entity, editedPrompt);

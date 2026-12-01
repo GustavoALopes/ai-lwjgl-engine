@@ -3,11 +3,16 @@ package dev.aether.render;
 import dev.aether.ecs.World;
 import dev.aether.game.GamePresentation;
 import dev.aether.game.Prompt;
+import dev.aether.game.PromptIcons;
+import dev.aether.game.PromptOpacity;
 import dev.aether.math.Vec3;
 import dev.aether.scene.EntitySelector;
 import dev.aether.scene.Transform;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.nio.file.Path;
+import java.util.Base64;
+import java.util.List;
 import javax.imageio.ImageIO;
 import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
@@ -75,6 +80,37 @@ class WorldPromptOpenGlTest {
                         glBindTexture(GL_TEXTURE_2D, texture);
                         glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
                         assertTrue(Byte.toUnsignedInt(pixels.get(sample)) < 100, "Hidden prompt must leave no bubble");
+                        world.add(entity, new Prompt(prompt.anchor(), prompt.offset(), "Food!", true, Prompt.Style.THOUGHT));
+                        texture = renderer.renderScene(world, width, height, projection, view, GamePresentation.empty(), ratio);
+                        glBindTexture(GL_TEXTURE_2D, texture);
+                        glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+                        int dotX = Math.round((point.x() - 8) * ratio);
+                        int dotY = Math.round((point.y() - 12) * ratio);
+                        int dot = ((height - 1 - dotY) * width + dotX) * 4;
+                        assertEquals(255, Byte.toUnsignedInt(pixels.get(dot + 2)), 2, "Thought trail dot must render");
+                        int gapY = Math.round((point.y() - 5) * ratio);
+                        int gap = ((height - 1 - gapY) * width + dotX) * 4;
+                        assertTrue(Byte.toUnsignedInt(pixels.get(gap + 2)) < 100, "Thought dots must have a gap");
+                        world.add(entity, new PromptIcons(List.of(icon("red", 0xFFFF0000), icon("green", 0xFF00FF00))));
+                        texture = renderer.renderScene(world, width, height, projection, view, GamePresentation.empty(), ratio);
+                        glBindTexture(GL_TEXTURE_2D, texture);
+                        glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+                        int iconY = Math.round((point.y() - 45) * ratio);
+                        int red = ((height - 1 - iconY) * width + Math.round((point.x() - 20) * ratio)) * 4;
+                        int green = ((height - 1 - iconY) * width + Math.round((point.x() + 20) * ratio)) * 4;
+                        assertEquals(255, Byte.toUnsignedInt(pixels.get(red)), 2);
+                        assertEquals(0, Byte.toUnsignedInt(pixels.get(red + 1)), 2);
+                        assertEquals(0, Byte.toUnsignedInt(pixels.get(green)), 2);
+                        assertEquals(255, Byte.toUnsignedInt(pixels.get(green + 1)), 2);
+                        world.add(entity, new PromptOpacity(.5));
+                        texture = renderer.renderScene(world, width, height, projection, view, GamePresentation.empty(), ratio);
+                        glBindTexture(GL_TEXTURE_2D, texture);
+                        glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+                        int fadedDot = Byte.toUnsignedInt(pixels.get(dot + 2));
+                        assertTrue(fadedDot > 100 && fadedDot < 220, "Trail fades with the bubble");
+                        assertTrue(Byte.toUnsignedInt(pixels.get(green)) > 30, "The bubble shows through the faded icon");
+                        world.remove(entity, PromptOpacity.class);
+                        world.remove(entity, PromptIcons.class);
                         world.add(entity, prompt);
                         assertEquals(GL_NO_ERROR, glGetError());
                     } finally { memFree(pixels); }
@@ -86,5 +122,13 @@ class WorldPromptOpenGlTest {
             if (window != NULL) glfwDestroyWindow(window);
             glfwTerminate();
         }
+    }
+
+    private static PromptIcons.Icon icon(String name, int argb) throws Exception {
+        var image = new BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) image.setRGB(x, y, argb);
+        var png = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", png);
+        return new PromptIcons.Icon(name, Base64.getEncoder().encodeToString(png.toByteArray()));
     }
 }

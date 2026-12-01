@@ -41,17 +41,36 @@ public record GamePresentation(ViewMode viewMode, List<Label> labels, String con
     public GamePresentation withScenePrompts(World world) {
         Objects.requireNonNull(world, "world");
         var result = new ArrayList<>(prompts);
-        for (var prompt : world.view(Prompt.class).values()) {
-            if (prompt.visible()) prompt.anchor().firstPositioned(world).ifPresent(anchor ->
-                    result.add(new WorldPrompt(anchor, prompt.offset(), prompt.text())));
+        for (var entry : world.view(Prompt.class).entrySet()) {
+            var prompt = entry.getValue();
+            double opacity = world.get(entry.getKey(), PromptOpacity.class).map(PromptOpacity::value).orElse(1.0);
+            if (prompt.visible() && opacity > 0) prompt.anchor().firstPositioned(world).ifPresent(anchor ->
+                    result.add(new WorldPrompt(anchor, prompt.offset(), prompt.text(), prompt.style(),
+                            world.get(entry.getKey(), PromptIcons.class).map(PromptIcons::icons).orElse(List.of()), opacity)));
         }
         return new GamePresentation(viewMode, labels, controls, stats, progressBars, result);
     }
 
-    public record WorldPrompt(Entity anchor, Vec3 offset, String text) {
+    public record WorldPrompt(Entity anchor, Vec3 offset, String text, Prompt.Style style,
+                              List<PromptIcons.Icon> icons, double opacity) {
+        public WorldPrompt(Entity anchor, Vec3 offset, String text) {
+            this(anchor, offset, text, Prompt.Style.SPEECH);
+        }
+        public WorldPrompt(Entity anchor, Vec3 offset, String text, Prompt.Style style) {
+            this(anchor, offset, text, style, List.of());
+        }
+
+        public WorldPrompt(Entity anchor, Vec3 offset, String text, Prompt.Style style, List<PromptIcons.Icon> icons) {
+            this(anchor, offset, text, style, icons, 1);
+        }
+
         public WorldPrompt {
             Objects.requireNonNull(anchor, "anchor");
             Objects.requireNonNull(offset, "offset");
+            Objects.requireNonNull(style, "style");
+            icons = List.copyOf(icons);
+            if (!Double.isFinite(opacity) || opacity < 0 || opacity > 1)
+                throw new IllegalArgumentException("Prompt opacity must be within [0, 1]");
             if (!Double.isFinite(offset.x()) || !Double.isFinite(offset.y()) || !Double.isFinite(offset.z()))
                 throw new IllegalArgumentException("Prompt offset must be finite");
             if (text == null || text.isBlank()) throw new IllegalArgumentException("Prompt text must not be blank");
