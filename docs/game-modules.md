@@ -2,6 +2,13 @@
 
 Games depend on `aether-engine`, not the editor. A project's manifest declares a compiled JAR and a public `GameModule` entry point with a public no-argument constructor. Each session receives its own class loader and game instance.
 
+For rigged models, call `GameContext.loadAnimatedModel(Path.of("animations/character.glb"))`
+during initialization. This optional host service returns immutable CPU data without
+requiring a game dependency on LWJGL. The editor supplies Assimp importing and caches
+models per session. Attach the returned `AnimatedModel`, a fresh `Animator`, and a
+`MeshRenderer` to the entity. See [skeletal animation](animation.md) for playback and
+the optional `MeshTransform` used to fit geometry to a collision body.
+
 ## Minimal game
 
 ```java

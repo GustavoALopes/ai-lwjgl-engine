@@ -16,7 +16,7 @@ public final class TexturePixels {
             throw new IllegalArgumentException("Texture dimensions must be positive");
 
         Objects.requireNonNull(rgba);
-        if (rgba.length != width * height * 4)
+        if (rgba.length != byteCount(width, height))
             throw new IllegalArgumentException("RGBA data length does not match dimensions");
 
         this.width = width;
@@ -26,6 +26,11 @@ public final class TexturePixels {
 
     public int width() {
         return width;
+    }
+
+    private static int byteCount(int width, int height) {
+        try { return Math.multiplyExact(Math.multiplyExact(width,height),4); }
+        catch (ArithmeticException failure) { throw new IllegalArgumentException("Texture dimensions are too large",failure); }
     }
 
     public int height() {
@@ -44,7 +49,7 @@ public final class TexturePixels {
         if (size < 2)
             throw new IllegalArgumentException("Checkerboard size must be at least 2");
 
-        byte[] pixels = new byte[size * size * 4];
+        byte[] pixels = new byte[byteCount(size,size)];
         for (int y = 0; y < size; y++)
             for (int x = 0; x < size; x++) {
                 int color = ((x / 16 + y / 16) & 1) == 0 ? firstRgba : secondRgba;

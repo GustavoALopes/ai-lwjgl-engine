@@ -13,10 +13,10 @@ The root `pom.xml` is the parent and reactor aggregator. Import it into your IDE
 | `aether-desktop` | GLFW window, desktop loop, OpenGL renderer, textures, and packaged shaders | Engine |
 | `examples/tetris` (`aether-tetris`) | Deterministic Tetris game and its ECS presentation adapter | Engine |
 | `examples/showcase` (`aether-showcase`) | Cube showcase and render-feature lab game modules | Engine |
-| `examples/my-devilish-cat` (`my-devilish-cat`) | WASD cylinder in a room with floor and wall collision | Engine |
+| `examples/my-devilish-cat` (`my-devilish-cat`) | WASD rigged character with running animation, floor and wall collision | Engine |
 | `aether-editor` | Generic ImGui editor, entry point, scene camera, and asset browser | Engine, project, desktop |
 
-The engine has no production library dependencies and can be built and tested without LWJGL or ImGui. Native dependencies belong to the desktop and editor modules. Each module owns its tests; shaders use the standard `aether-desktop/src/main/resources` directory.
+The engine uses pure-Java JOML for animation math and can be built and tested without LWJGL or ImGui. Native dependencies belong to the desktop and editor modules. Each module owns its tests; shaders use the standard `aether-desktop/src/main/resources` directory.
 
 The `local-my-devilish-cat` Maven profile includes the local cat example only when
 `examples/my-devilish-cat/pom.xml` exists. The engine also builds without that optional project.
@@ -47,13 +47,15 @@ Build with `mvn install`, then use **File > Open Project...** or **Ctrl+O** and 
 
 **New Project** creates a minimal manifest and assets directory without overwriting an existing manifest. **Recent Projects** keeps the last ten opened projects for this editor run. **Reload Project** rereads the manifest/JAR, and **Close Project** releases the session. **New Scene** creates an empty world within the current project; Reload restores its declared module. Each replacement uses a fresh engine/world and module class loader.
 
-The Asset Browser lists files and directories from the active project's asset root, with folder navigation and Refresh. Drag an `.obj` file into Scene View to import and select it. Keep its `.mtl` file beside it for diffuse material colors. Imported models support geometry, UVs, and normals; texture maps and material transparency are not rendered yet. Game input, HUD data, and material colors come from the game module through public engine APIs.
+The Asset Browser lists files and directories from the active project's asset root, with folder navigation and Refresh. Drag an `.obj` file into Scene View to import and select it. Keep its `.mtl` file beside it for diffuse material colors. OBJ drops support geometry, UVs, and normals with material colors. Animated models loaded through the game API also support base-color, normal, and glTF metallic/roughness texture maps. Material texture alpha remains unsupported. Game input, HUD data, and material colors come from the game module through public engine APIs.
 
 Use **File > Save Scene** or **Ctrl+S** with a project open to save imported OBJ models, authored cubes, names, tags, and exact position, rotation, and scale. Edits to module entities and their deletion are saved while their game components and systems are initialized by the module. The editor writes `<project-file>.scene.json` beside the manifest and restores it automatically when the project is reopened. Keep this file and the referenced assets with the project. This saves editor layout changes, not running game state or arbitrary custom components; module entity IDs must remain stable between saves and loads. Open Scene remains disabled.
 
 Editor scene edits trigger a save/discard/cancel prompt before opening, closing, resetting, or quitting. Failed saves keep the scene dirty; failed project opens preserve the current scene and report their error in Console.
 
 See [the project format](docs/project-files.md), [session lifecycle](docs/project-sessions.md), and [game module API](docs/game-modules.md) for details.
+
+Skeletal animation supports Assimp model import, named clip playback, and GPU skinning. See [the animation guide](docs/animation.md) for the component API and a standalone viewer for the local rigged GLB.
 
 ## Build and test
 

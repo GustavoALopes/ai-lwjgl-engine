@@ -6,6 +6,8 @@ import dev.aether.ecs.World;
 import dev.aether.game.GameContext;
 import dev.aether.game.GameModule;
 import java.nio.file.Path;
+import java.io.IOException;
+import dev.aether.animation.AnimatedModel;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -21,12 +23,19 @@ public final class ProjectSession implements AutoCloseable, GameContext {
     private State state = State.PREPARED;
     private GameModule module;
     private List<dev.aether.ecs.Entity> sceneBaseline = List.of();
+    private final AnimatedModelLoader animatedModels;
+    private final java.util.Map<Path, AnimatedModel> modelCache = new java.util.LinkedHashMap<>();
 
     void captureSceneBaseline() { sceneBaseline = world().entities(); }
     List<dev.aether.ecs.Entity> sceneBaseline() { return sceneBaseline; }
 
     ProjectSession(Optional<ProjectFile> project) {
+        this(project, file -> { throw new IOException("This host has no animated model loader configured"); });
+    }
+
+    ProjectSession(Optional<ProjectFile> project, AnimatedModelLoader animatedModels) {
         this.project = Objects.requireNonNull(project, "project");
+        this.animatedModels = Objects.requireNonNull(animatedModels, "animatedModels");
     }
 
     public Optional<ProjectFile> project() { return project; }
@@ -37,6 +46,22 @@ public final class ProjectSession implements AutoCloseable, GameContext {
     @Override public Path assetDirectory() {
         return project.orElseThrow(() -> new IllegalStateException("Untitled session has no asset directory"))
                 .assetDirectory();
+    }
+
+    @Override public AnimatedModel loadAnimatedModel(Path relativePath) throws IOException {
+        if (state == State.CLOSED) throw new IllegalStateException("Session is closed");
+        Objects.requireNonNull(relativePath, "relativePath");
+        if (relativePath.isAbsolute() || relativePath.normalize().startsWith(".."))
+            throw new IllegalArgumentException("Model must be inside project assets");
+        Path root = assetDirectory().toRealPath();
+        Path file = root.resolve(relativePath).toRealPath();
+        if (!file.startsWith(root)) throw new IOException("Model resolves outside project assets");
+        if (!java.nio.file.Files.isRegularFile(file)) throw new IOException("Model is not a regular file: " + file);
+        var cached = modelCache.get(file);
+        if (cached != null) return cached;
+        var model = Objects.requireNonNull(animatedModels.load(file), "Imported model");
+        modelCache.put(file, model);
+        return model;
     }
 
     void installModule(GameModule module) {
@@ -98,6 +123,7 @@ public final class ProjectSession implements AutoCloseable, GameContext {
             }
         }
         resources.clear();
+        modelCache.clear();
         if (failure != null)
             throw failure;
     }

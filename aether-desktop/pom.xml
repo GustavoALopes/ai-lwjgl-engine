@@ -20,8 +20,17 @@
         <dependency><groupId>org.lwjgl</groupId><artifactId>lwjgl-nanovg</artifactId></dependency>
         <dependency><groupId>org.lwjgl</groupId><artifactId>lwjgl-assimp</artifactId></dependency>
         <dependency><groupId>org.joml</groupId><artifactId>joml</artifactId></dependency>
+        <dependency><groupId>com.google.code.gson</groupId><artifactId>gson</artifactId></dependency>
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
     </dependencies>
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId><artifactId>exec-maven-plugin</artifactId><version>3.5.0</version>
+                <configuration><mainClass>dev.aether.demo.AnimationViewer</mainClass></configuration>
+            </plugin>
+        </plugins>
+    </build>
     <profiles>
         <profile>
             <id>windows-natives</id>

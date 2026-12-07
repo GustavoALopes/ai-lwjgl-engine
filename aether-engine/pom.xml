@@ -11,6 +11,7 @@
     </parent>
     <artifactId>aether-engine</artifactId>
     <dependencies>
+        <dependency><groupId>org.joml</groupId><artifactId>joml</artifactId></dependency>
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
     </dependencies>
 </project>

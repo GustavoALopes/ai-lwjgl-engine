@@ -1,6 +1,8 @@
 package dev.aether.render;
 
 import dev.aether.ecs.World;
+import dev.aether.animation.AnimatedModel;
+import dev.aether.animation.Animator;
 import dev.aether.game.GamePresentation;
 import dev.aether.math.Vec3;
 import dev.aether.scene.Transform;
@@ -13,6 +15,7 @@ import static org.lwjgl.opengl.GL13.*;
 import static org.lwjgl.opengl.GL15.*;
 import static org.lwjgl.opengl.GL20.*;
 import static org.lwjgl.opengl.GL30.*;
+import static org.lwjgl.opengl.GL31.*;
 
 /**
  * OpenGL adapter. Feature flags are consumed here, never by the headless ECS.
@@ -38,6 +41,70 @@ public final class OpenGlRenderer implements AutoCloseable {
     private final java.util.Map<dev.aether.ecs.Entity, Float> cutawayProgress = new java.util.LinkedHashMap<>();
     private long previousRenderNanos;
     private final java.util.Map<ModelMesh, java.util.List<GpuPart>> models = new java.util.IdentityHashMap<>();
+    public static final int MAX_SKIN_MATRICES = 128;
+    private int skinPaletteBuffer;
+    private final java.util.Map<AnimatedModel, java.util.List<GpuSkinPart>> skinnedModels = new java.util.IdentityHashMap<>();
+    private record TextureKey(TextureMap map, boolean srgb) { }
+    private final java.util.Map<TextureKey,Texture2D> materialTextures = new java.util.LinkedHashMap<>();
+
+    private void bindTexture(TextureMap map, boolean srgb, int unit) {
+        glActiveTexture(GL_TEXTURE0 + unit);
+        int texture = map == null ? (unit == 0 ? checker.id() : 0)
+                : materialTextures.computeIfAbsent(new TextureKey(map,srgb), key -> Texture2D.fromPixels(key.map(),key.srgb())).id();
+        glBindTexture(GL_TEXTURE_2D,texture);
+    }
+
+    private void bindMaterialTextures(ModelTextures maps) {
+        glUniform1i(glGetUniformLocation(program,"modelTextured"),maps.textured() ? 1 : 0);
+        glUniform1i(glGetUniformLocation(program,"hasBaseColorTexture"),maps.baseColor() == null ? 0 : 1);
+        glUniform1i(glGetUniformLocation(program,"hasNormalTexture"),maps.normal() == null ? 0 : 1);
+        glUniform1i(glGetUniformLocation(program,"hasMetallicRoughnessTexture"),maps.metallicRoughness() == null ? 0 : 1);
+        glUniform1f(glGetUniformLocation(program,"metallicFactor"),(float) maps.metallicFactor());
+        glUniform1f(glGetUniformLocation(program,"roughnessFactor"),(float) maps.roughnessFactor());
+        glUniform1f(glGetUniformLocation(program,"normalScale"),(float) maps.normalScale());
+        bindTexture(maps.baseColor(),true,0); bindTexture(maps.normal(),false,1); bindTexture(maps.metallicRoughness(),false,2);
+        glActiveTexture(GL_TEXTURE0);
+    }
+
+    private record GpuSkinPart(GpuPart geometry, int jointBuffer, int weightBuffer) {
+        void release() { geometry.release(); glDeleteBuffers(jointBuffer); glDeleteBuffers(weightBuffer); }
+    }
+
+    private java.util.List<GpuSkinPart> upload(AnimatedModel model) {
+        for (var part : model.parts())
+            if (part.paletteSize() > MAX_SKIN_MATRICES)
+                throw new IllegalArgumentException("Mesh exceeds " + MAX_SKIN_MATRICES + " skin matrices including rigid fallback");
+        var result = new java.util.ArrayList<GpuSkinPart>();
+        try {
+            for (var part : model.parts()) {
+                int vertexArray = glGenVertexArrays(), buffer = glGenBuffers();
+                int joints = glGenBuffers(), weights = glGenBuffers();
+                var geometry = new GpuPart(vertexArray, buffer, part.geometry().vertexCount(), part.geometry().color());
+                result.add(new GpuSkinPart(geometry, joints, weights));
+                glBindVertexArray(vertexArray);
+                glBindBuffer(GL_ARRAY_BUFFER, buffer);
+                glBufferData(GL_ARRAY_BUFFER, part.geometry().vertices(), GL_STATIC_DRAW);
+                for (int attribute = 0; attribute < 3; attribute++) {
+                    int offset = attribute == 0 ? 0 : attribute == 1 ? 3 : 5;
+                    glVertexAttribPointer(attribute, attribute == 1 ? 2 : 3, GL_FLOAT, false,
+                            8 * Float.BYTES, (long) offset * Float.BYTES);
+                    glEnableVertexAttribArray(attribute);
+                }
+                glBindBuffer(GL_ARRAY_BUFFER, joints);
+                glBufferData(GL_ARRAY_BUFFER, part.jointIds(), GL_STATIC_DRAW);
+                glVertexAttribIPointer(3, 4, GL_INT, 4 * Integer.BYTES, 0);
+                glEnableVertexAttribArray(3);
+                glBindBuffer(GL_ARRAY_BUFFER, weights);
+                glBufferData(GL_ARRAY_BUFFER, part.weights(), GL_STATIC_DRAW);
+                glVertexAttribPointer(4, 4, GL_FLOAT, false, 4 * Float.BYTES, 0);
+                glEnableVertexAttribArray(4);
+            }
+            return java.util.List.copyOf(result);
+        } catch (RuntimeException | Error failure) {
+            result.forEach(GpuSkinPart::release);
+            throw failure;
+        }
+    }
 
     private record GpuPart(int vao, int vbo, int count, Vec3 color) {
         void release() { glDeleteBuffers(vbo); glDeleteVertexArrays(vao); }
@@ -69,6 +136,10 @@ public final class OpenGlRenderer implements AutoCloseable {
     private void releaseModels() {
         models.values().forEach(parts -> parts.forEach(GpuPart::release));
         models.clear();
+        skinnedModels.values().forEach(parts -> parts.forEach(GpuSkinPart::release));
+        skinnedModels.clear();
+        materialTextures.values().forEach(Texture2D::close);
+        materialTextures.clear();
     }
 
     /** Release project geometry on session changes. Requires the owning render context. */
@@ -130,6 +201,24 @@ public final class OpenGlRenderer implements AutoCloseable {
             entry.getValue().forEach(GpuPart::release);
             return true;
         });
+        var liveSkinned = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<AnimatedModel, Boolean>());
+        liveSkinned.addAll(world.view(AnimatedModel.class).values());
+        skinnedModels.entrySet().removeIf(entry -> {
+            if (liveSkinned.contains(entry.getKey())) return false;
+            entry.getValue().forEach(GpuSkinPart::release);
+            return true;
+        });
+        var liveTextures = new java.util.HashSet<TextureKey>();
+        for (var model : liveSkinned) for (var part : model.parts()) {
+            var maps = part.textures();
+            if (maps.baseColor() != null) liveTextures.add(new TextureKey(maps.baseColor(),true));
+            if (maps.normal() != null) liveTextures.add(new TextureKey(maps.normal(),false));
+            if (maps.metallicRoughness() != null) liveTextures.add(new TextureKey(maps.metallicRoughness(),false));
+        }
+        materialTextures.entrySet().removeIf(entry -> {
+            if (liveTextures.contains(entry.getKey())) return false;
+            entry.getValue().close(); return true;
+        });
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
         glViewport(0, 0, width, height);
         resetOverlayState();
@@ -143,6 +232,10 @@ public final class OpenGlRenderer implements AutoCloseable {
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, checker.id());
         glUniform1i(glGetUniformLocation(program, "tex"), 0);
+        glUniform1i(glGetUniformLocation(program,"normalTex"),1);
+        glUniform1i(glGetUniformLocation(program,"metallicRoughnessTex"),2);
+        var eye = new Matrix4f(view).invert().getTranslation(new org.joml.Vector3f());
+        glUniform3f(glGetUniformLocation(program,"cameraPosition"),eye.x,eye.y,eye.z);
         glUniform1i(glGetUniformLocation(program, "ssao"), settings.ssao() ? 1 : 0);
         glUniform1i(glGetUniformLocation(program, "shadows"), settings.softShadows() ? 1 : 0);
         glUniform1i(glGetUniformLocation(program, "ibl"), settings.imageBasedLighting() ? 1 : 0);
@@ -170,6 +263,7 @@ public final class OpenGlRenderer implements AutoCloseable {
                 if (transform.scale().y() == 0) continue;
             }
             Matrix4f model = model(transform);
+            world.get(entry.getKey(), MeshTransform.class).ifPresent(offset -> model.mul(model(offset.local())));
             glUniform1f(glGetUniformLocation(program, "opacity"), (float) opacity);
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 FloatBuffer b = stack.mallocFloat(16);
@@ -185,7 +279,8 @@ public final class OpenGlRenderer implements AutoCloseable {
             glUniform1f(glGetUniformLocation(program, "emissive"),
                     (float) material.emissive());
             ModelMesh imported = world.get(entry.getKey(), ModelMesh.class).orElse(null);
-            glUniform1i(glGetUniformLocation(program, "importedModel"), imported == null ? 0 : 1);
+            glUniform1i(glGetUniformLocation(program, "importedModel"),
+                    imported != null || world.get(entry.getKey(), AnimatedModel.class).isPresent() ? 1 : 0);
             if (opacity < 1) {
                 // Fade the visible surface as a whole. Without this prepass a closed
                 // mesh blends its rear triangles over its front and can brighten mid-fade.
@@ -247,6 +342,28 @@ public final class OpenGlRenderer implements AutoCloseable {
 
     private void drawGeometry(World world, dev.aether.ecs.Entity entity, MeshRenderer renderer,
                               ModelMesh imported, Vec3 color) {
+        var animated = world.get(entity, AnimatedModel.class).orElse(null);
+        glUniform1i(glGetUniformLocation(program, "skinned"), animated == null ? 0 : 1);
+        if (animated != null) {
+            var animator = world.get(entity, Animator.class).orElse(null);
+            if (animator != null && animator.model() != animated) throw new IllegalStateException("Animator/model mismatch");
+            var pose = animator == null ? animated.bindPose() : animator.pose();
+            var parts = skinnedModels.computeIfAbsent(animated, this::upload);
+            glBindBufferBase(GL_UNIFORM_BUFFER, 0, skinPaletteBuffer);
+            for (int i = 0; i < parts.size(); i++) {
+                var part = parts.get(i).geometry();
+                bindMaterialTextures(animated.parts().get(i).textures());
+                glBindBuffer(GL_UNIFORM_BUFFER, skinPaletteBuffer);
+                glBufferSubData(GL_UNIFORM_BUFFER, 0, pose.palette(i));
+                glBindVertexArray(part.vao());
+                Vec3 tint = world.get(entity, Material.class).isPresent() ? color : part.color();
+                glUniform3f(glGetUniformLocation(program, "tint"), (float) tint.x(), (float) tint.y(), (float) tint.z());
+                glDrawArrays(GL_TRIANGLES, 0, part.count());
+            }
+            glBindVertexArray(vao);
+            return;
+        }
+        bindMaterialTextures(ModelTextures.NONE);
         if (imported != null) {
             for (var part : models.computeIfAbsent(imported, this::upload)) {
                 glBindVertexArray(part.vao());
@@ -296,6 +413,10 @@ public final class OpenGlRenderer implements AutoCloseable {
         glBindVertexArray(0);
         program = link(ShaderSource.load("/shaders/engine/engine.vert"),
                 ShaderSource.load("/shaders/engine/engine.frag"));
+        skinPaletteBuffer = glGenBuffers();
+        glBindBuffer(GL_UNIFORM_BUFFER, skinPaletteBuffer);
+        glBufferData(GL_UNIFORM_BUFFER, (long) MAX_SKIN_MATRICES * 16 * Float.BYTES, GL_DYNAMIC_DRAW);
+        glUniformBlockBinding(program, glGetUniformBlockIndex(program, "SkinPalette"), 0);
         post = link(ShaderSource.load("/shaders/engine/post.vert"),
                 ShaderSource.load("/shaders/engine/post.frag"));
         framebuffer = glGenFramebuffers();
@@ -365,6 +486,7 @@ public final class OpenGlRenderer implements AutoCloseable {
         closed = true;
         releaseModels();
         hud.close();
+        if (skinPaletteBuffer != 0) glDeleteBuffers(skinPaletteBuffer);
         visibilityWorld = null;
         cutawayProgress.clear();
         previousRenderNanos = 0;

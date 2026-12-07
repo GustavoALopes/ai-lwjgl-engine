@@ -16,6 +16,7 @@ public final class Aether {
         w.addSystem(new ScriptSystem());
         w.addSystem(new dev.aether.state.StateMachineSystem());
         w.addSystem(new PhysicsSystem());
+        w.addSystem(new dev.aether.animation.AnimationSystem());
         return new AetherEngine(w);
     }
 }

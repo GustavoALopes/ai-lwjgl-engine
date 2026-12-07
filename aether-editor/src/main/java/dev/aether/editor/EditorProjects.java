@@ -30,7 +30,7 @@ public final class EditorProjects implements AutoCloseable {
 
     public EditorProjects() {
         manager = new ProjectManager(new dev.aether.project.GameModuleLoader(),
-                new dev.aether.project.SceneSerializer(ObjModelLoader::load));
+                new dev.aether.project.SceneSerializer(ObjModelLoader::load), dev.aether.render.AssimpModelLoader::load);
         requestNewScene();
         applyPending();
     }

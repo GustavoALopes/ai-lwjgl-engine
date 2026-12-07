@@ -16,6 +16,7 @@ public final class ProjectManager implements AutoCloseable {
     private final ProjectSerializer serializer = new ProjectSerializer();
     private final ProjectInitializer initializer;
     private final SceneSerializer scenes;
+    private final dev.aether.game.GameContext.AnimatedModelLoader animatedModels;
     private ProjectSession active;
     private Request pending;
     private boolean busy;
@@ -30,8 +31,14 @@ public final class ProjectManager implements AutoCloseable {
     }
 
     public ProjectManager(ProjectInitializer initializer, SceneSerializer scenes) {
+        this(initializer, scenes, file -> { throw new IOException("This host has no animated model loader configured"); });
+    }
+
+    public ProjectManager(ProjectInitializer initializer, SceneSerializer scenes,
+                          dev.aether.game.GameContext.AnimatedModelLoader animatedModels) {
         this.initializer = Objects.requireNonNull(initializer, "initializer");
         this.scenes = Objects.requireNonNull(scenes, "scenes");
+        this.animatedModels = Objects.requireNonNull(animatedModels, "animatedModels");
     }
 
     public Optional<ProjectSession> activeSession() {
@@ -96,7 +103,7 @@ public final class ProjectManager implements AutoCloseable {
                 file = active == null ? Optional.empty() : active.project();
                 prepare = ((Reset) request).initializer();
             }
-            ProjectSession candidate = new ProjectSession(file);
+            ProjectSession candidate = new ProjectSession(file, animatedModels);
             try {
                 prepare.initialize(candidate);
                 candidate.captureSceneBaseline();
